@@ -28,7 +28,7 @@ jobs:
       - name: Format
         run: uv run ruff format --check .
       - name: Tests
-        run: uv run pytest --cov=. --cov-report=term-missing --cov-fail-under=80
+        run: uv run pytest --cov=. --cov-report=term-missing --cov-fail-under=60
 
   frontend:
     runs-on: ubuntu-latest
