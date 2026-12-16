@@ -1,2 +1,2 @@
 * text=auto eol=lf
-*.ps1 text eol=crlf  # To make sure that all files are normalized to LF line endings in the repository
+*.ps1 text eol=crlf
