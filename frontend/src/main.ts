@@ -7,3 +7,4 @@ const app = mount(App, {
 })
 
 export default app
+const broken: number = "not a number"
