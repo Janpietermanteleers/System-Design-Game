@@ -1,5 +1,6 @@
 """HTTP tests. They check status codes and response shapes; the rules are tested elsewhere."""
 
+import json
 import uuid
 
 import pytest
@@ -216,6 +217,79 @@ def test_save_without_version_returns_422(client):
         f"/api/designs/{design['id']}", json={"name": "demo", "topology": topology()}
     )
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize("service_time_ms", [1e-320, 1e308])
+def test_save_with_unusable_service_time_is_rejected_and_can_be_retried(client, service_time_ms):
+    # 1e-320 makes capacity infinite; 1e308 makes utilization infinite. Neither can be
+    # sent as JSON, so the save must be refused *before* anything is stored.
+    design = create(client)
+    topo = topology(rps=100_000)
+    topo["nodes"][1]["config"]["service_time_ms"] = service_time_ms
+    response = save(client, design["id"], 1, topo)
+    assert response.status_code == 422
+    assert client.get(f"/api/designs/{design['id']}").json()["design"]["version"] == 1
+    # The client retries with the version it had: no 409, because nothing was stored.
+    retry = save(client, design["id"], 1)
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["design"]["version"] == 2
+
+
+@pytest.mark.parametrize("token", ["Infinity", "-Infinity", "NaN"])
+@pytest.mark.parametrize("field", ["service_time_ms", "requests_per_second", "x"])
+def test_save_with_non_finite_number_in_raw_json_is_rejected(client, token, field):
+    # json= can't send Infinity/NaN, so write the body by hand, like a careless client might.
+    design = create(client)
+    body = {
+        "version": 1,
+        "name": "demo",
+        "topology": topology(),
+        "layout": {"s1": {"x": 0, "y": 0}},
+    }
+    placeholder = "__NOT_A_NUMBER__"
+    if field == "service_time_ms":
+        body["topology"]["nodes"][1]["config"]["service_time_ms"] = placeholder
+    elif field == "requests_per_second":
+        body["topology"]["nodes"][0]["config"]["requests_per_second"] = placeholder
+    else:
+        body["layout"]["s1"]["x"] = placeholder
+    text = json.dumps(body).replace(f'"{placeholder}"', token)
+    response = client.put(
+        f"/api/designs/{design['id']}",
+        content=text,
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 422, response.text
+    assert client.get(f"/api/designs/{design['id']}").json()["design"]["version"] == 1
+
+
+@pytest.mark.parametrize(
+    ("workers", "service_time_ms", "users_nodes"),
+    [(1024, 0.001, 1), (1, 3_600_000, 50)],
+    ids=["fastest", "slowest_under_heaviest_load"],
+)
+def test_extreme_but_valid_design_saves_and_loads(client, workers, service_time_ms, users_nodes):
+    design = create(client)
+    crowd = [
+        {"id": f"u{i}", "kind": "users", "config": {"requests_per_second": 100_000}}
+        for i in range(users_nodes)
+    ]
+    server = {
+        "id": "s1",
+        "kind": "server",
+        "config": {"workers": workers, "service_time_ms": service_time_ms},
+    }
+    topo = {
+        "nodes": [*crowd, server],
+        "edges": [{"id": f"e{i}", "source": u["id"], "target": "s1"} for i, u in enumerate(crowd)],
+    }
+    saved = save(client, design["id"], 1, topo, layout={})
+    assert saved.status_code == 200, saved.text
+    loaded = client.get(f"/api/designs/{design['id']}")
+    assert loaded.status_code == 200
+    assert loaded.json() == saved.json()
+    metrics = loaded.json()["analysis"]["servers"]["s1"]
+    assert all(isinstance(v, float) for v in metrics.values()), metrics  # no nulls
 
 
 def test_saved_design_round_trips(client):

@@ -28,14 +28,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.domain import Design, DomainError, Issue, Position, Topology
+from src.domain import DomainError, Issue, Position, Topology
 from src.repository import (
     DesignNotFound,
     InMemoryDesignRepository,
     JsonFileDesignRepository,
     VersionConflict,
 )
-from src.service import Analysis, ComponentType, DesignService, analyse
+from src.service import Analysis, ComponentType, DesignService, DesignWithAnalysis
 
 # =============================================================================
 # Request and response bodies
@@ -74,9 +74,9 @@ class DesignSummary(BaseModel):
     node_count: int
 
 
-class DesignResponse(BaseModel):
-    design: Design
-    analysis: Analysis
+# The service computes the analysis before it stores anything, so the route returns
+# exactly what the service checked; it never recomputes it.
+DesignResponse = DesignWithAnalysis
 
 
 class FieldError(BaseModel):
@@ -94,10 +94,6 @@ class ErrorBody(BaseModel):
 
 class ErrorResponse(BaseModel):
     error: ErrorBody
-
-
-def _respond(design: Design) -> DesignResponse:
-    return DesignResponse(design=design, analysis=analyse(design))
 
 
 # =============================================================================
@@ -140,7 +136,7 @@ def list_component_types(service: Service) -> list[ComponentType]:
     responses=ERRORS_422,
 )
 def create_design(body: CreateDesignRequest, service: Service) -> DesignResponse:
-    return _respond(service.create(body.name))
+    return service.create(body.name)
 
 
 @router.get("/designs", tags=["designs"])
@@ -159,7 +155,7 @@ def validate_design(body: ValidateRequest, service: Service) -> Analysis:
 
 @router.get("/designs/{design_id}", tags=["designs"], responses=ERRORS_404)
 def get_design(design_id: UUID, service: Service) -> DesignResponse:
-    return _respond(service.get(design_id))
+    return service.open(design_id)
 
 
 @router.put(
@@ -168,14 +164,13 @@ def get_design(design_id: UUID, service: Service) -> DesignResponse:
     responses={**ERRORS_404, **ERRORS_409, **ERRORS_422},
 )
 def save_design(design_id: UUID, body: SaveDesignRequest, service: Service) -> DesignResponse:
-    design = service.save(
+    return service.save(
         design_id,
         expected_version=body.version,
         name=body.name,
         topology=body.topology,
         layout=body.layout,
     )
-    return _respond(design)
 
 
 # =============================================================================

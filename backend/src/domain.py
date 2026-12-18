@@ -22,8 +22,6 @@ Design decisions:
     - The domain never changes `version`. Bumping it on save is the service layer's job.
 """
 
-from __future__ import annotations
-
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -39,7 +37,7 @@ Severity = Literal["error", "warning"]
 class Issue(BaseModel):
     """A problem with a design, in a shape the frontend can pin to a node or edge."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, allow_inf_nan=False)
 
     severity: Severity
     code: str
@@ -84,12 +82,21 @@ class DomainError(Exception):
 
 MAX_RPS = 100_000
 MAX_WORKERS = 1024
+# Service time limits: 1 microsecond up to 1 hour per request. Together with the other
+# limits (workers 1 to MAX_WORKERS = 1024, requests_per_second at most MAX_RPS = 100,000),
+# they keep capacity and utilization finite, so an analysis can always be sent as JSON:
+#   largest capacity    = 1024 workers * 1000 / 0.001 ms   ~ 1e9 req/s
+#   smallest capacity   = 1 worker * 1000 / 3,600,000 ms   ~ 2.8e-4 req/s
+#   largest utilization = (users nodes * 100,000) / 2.8e-4  ~ users nodes * 3.6e8
+# Without them, 1e-320 ms makes capacity infinite and 1e308 ms makes utilization infinite.
+MIN_SERVICE_TIME_MS = 0.001
+MAX_SERVICE_TIME_MS = 3_600_000
 
 
 class UsersConfig(BaseModel):
     """A population of users sending requests at a steady rate."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     label: str = "Users"
     requests_per_second: float = Field(gt=0, le=MAX_RPS)
@@ -98,11 +105,11 @@ class UsersConfig(BaseModel):
 class ServerConfig(BaseModel):
     """A server with a fixed number of workers. Each worker handles one request at a time."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     label: str = "Server"
     workers: int = Field(ge=1, le=MAX_WORKERS)
-    service_time_ms: float = Field(gt=0)
+    service_time_ms: float = Field(ge=MIN_SERVICE_TIME_MS, le=MAX_SERVICE_TIME_MS)
     queue_limit: int = Field(default=100, ge=0)
 
 
@@ -117,7 +124,7 @@ NodeId = Annotated[str, Field(min_length=1)]
 
 
 class UsersNode(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     id: NodeId
     kind: Literal["users"] = "users"
@@ -125,7 +132,7 @@ class UsersNode(BaseModel):
 
 
 class ServerNode(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     id: NodeId
     kind: Literal["server"] = "server"
@@ -144,7 +151,7 @@ CONFIG_FOR_KIND: dict[str, type[BaseModel]] = {
 class Edge(BaseModel):
     """A connection: `source` sends requests to `target`."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     id: Annotated[str, Field(min_length=1)]
     source: NodeId
@@ -154,7 +161,7 @@ class Edge(BaseModel):
 class Position(BaseModel):
     """Where a node sits on the canvas. A UI concern, kept apart from the topology."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     x: float
     y: float
@@ -168,7 +175,7 @@ class Position(BaseModel):
 class Topology(BaseModel):
     """Nodes and edges. Tuples, not lists, so nobody can append to it from outside."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     nodes: tuple[Node, ...] = ()
     edges: tuple[Edge, ...] = ()
@@ -281,7 +288,7 @@ class Design(BaseModel):
     Saving to JSON:     design.model_dump(mode="json")
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     id: UUID
     name: str = Field(min_length=1)
@@ -463,6 +470,8 @@ def utilization(design: Design) -> dict[str, float]:
 
 __all__ = [
     "CONFIG_FOR_KIND",
+    "MAX_SERVICE_TIME_MS",
+    "MIN_SERVICE_TIME_MS",
     "Config",
     "Design",
     "DomainError",

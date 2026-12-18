@@ -1,12 +1,15 @@
 """Tests for src/domain.py, in the same order as the module's sections."""
 
 import json
+import math
 import uuid
 
 import pytest
 from pydantic import ValidationError
 
 from src.domain import (
+    MAX_SERVICE_TIME_MS,
+    MIN_SERVICE_TIME_MS,
     Design,
     DomainError,
     Edge,
@@ -122,6 +125,20 @@ class TestServerConfig:
         with pytest.raises(ValidationError):
             ServerConfig(workers=4, service_time_ms=service_time_ms)
 
+    @pytest.mark.parametrize("service_time_ms", [1e-320, 0.0009, 3_600_001, 1e308])
+    def test_service_time_out_of_range_is_rejected(self, service_time_ms):
+        # 1e-320 would make capacity infinite, 1e308 would make utilization infinite.
+        with pytest.raises(ValidationError):
+            ServerConfig(workers=4, service_time_ms=service_time_ms)
+
+    @pytest.mark.parametrize("service_time_ms", [0.001, 3_600_000])
+    def test_service_time_boundaries_are_accepted(self, service_time_ms):
+        config = ServerConfig(workers=4, service_time_ms=service_time_ms)
+        assert config.service_time_ms == service_time_ms
+
+    def test_service_time_limits_are_exported(self):
+        assert (MIN_SERVICE_TIME_MS, MAX_SERVICE_TIME_MS) == (0.001, 3_600_000)
+
     def test_negative_queue_limit_is_rejected(self):
         with pytest.raises(ValidationError):
             ServerConfig(workers=4, service_time_ms=50, queue_limit=-1)
@@ -129,6 +146,46 @@ class TestServerConfig:
     def test_queue_limit_of_zero_is_allowed(self):
         # Zero means: no waiting line, reject when all workers are busy.
         assert ServerConfig(workers=4, service_time_ms=50, queue_limit=0).queue_limit == 0
+
+
+NON_FINITE = [math.inf, -math.inf, math.nan]
+
+
+class TestNonFiniteNumbersAreRejected:
+    """inf and NaN can't be sent as JSON, so no model may hold them."""
+
+    @pytest.mark.parametrize("value", NON_FINITE)
+    def test_service_time(self, value):
+        with pytest.raises(ValidationError):
+            ServerConfig(workers=4, service_time_ms=value)
+
+    @pytest.mark.parametrize("value", NON_FINITE)
+    def test_requests_per_second(self, value):
+        with pytest.raises(ValidationError):
+            UsersConfig(requests_per_second=value)
+
+    @pytest.mark.parametrize("value", NON_FINITE)
+    @pytest.mark.parametrize("axis", ["x", "y"])
+    def test_position(self, value, axis):
+        coords = {"x": 0.0, "y": 0.0, axis: value}
+        with pytest.raises(ValidationError):
+            Position(**coords)
+
+    @pytest.mark.parametrize("token", ["Infinity", "-Infinity", "NaN"])
+    def test_service_time_in_json_text(self, token):
+        text = json.dumps(valid_data()).replace(
+            '"service_time_ms": 50', f'"service_time_ms": {token}'
+        )
+        assert token in text
+        with pytest.raises(ValidationError):
+            Design.model_validate_json(text)
+
+    @pytest.mark.parametrize("token", ["Infinity", "-Infinity", "NaN"])
+    def test_position_in_json_text(self, token):
+        text = json.dumps(valid_data()).replace('"x": 200', f'"x": {token}')
+        assert token in text
+        with pytest.raises(ValidationError):
+            Design.model_validate_json(text)
 
 
 # =============================================================================
@@ -722,6 +779,40 @@ class TestUtilization:
         )
         # each gets 40 rps; s1 capacity 80, s2 capacity 20
         assert utilization(design) == {"s1": 0.5, "s2": 2.0}
+
+
+class TestExtremeValidDesignsStayFinite:
+    """The limits together keep every metric finite. Check the two corners."""
+
+    def assert_finite_and_dumpable(self, design: Design) -> None:
+        metrics = {
+            "capacity": {n.id: capacity(n.config) for n in design.nodes if n.kind == "server"},
+            "traffic": traffic(design),
+            "utilization": utilization(design),
+        }
+        for numbers in metrics.values():
+            assert all(math.isfinite(v) for v in numbers.values()), numbers
+        json.dumps({"design": design.model_dump(mode="json"), "metrics": metrics}, allow_nan=False)
+
+    def test_fastest_largest_server(self):
+        design = design_with(
+            users("u1", rps=100_000),
+            server("s1", workers=1024, service_time_ms=0.001),
+            edges=[edge("u1", "s1")],
+        )
+        assert capacity(design.node("s1").config) == pytest.approx(1.024e9)
+        self.assert_finite_and_dumpable(design)
+
+    def test_slowest_smallest_server_under_heaviest_load(self):
+        crowd = [users(f"u{i}", rps=100_000) for i in range(50)]
+        design = design_with(
+            *crowd,
+            server("s1", workers=1, service_time_ms=3_600_000),
+            edges=[edge(u.id, "s1") for u in crowd],
+        )
+        assert traffic(design) == {"s1": 5_000_000}
+        assert utilization(design)["s1"] == pytest.approx(1.8e10)
+        self.assert_finite_and_dumpable(design)
 
 
 # =============================================================================
