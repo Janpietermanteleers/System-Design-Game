@@ -9,9 +9,10 @@
     useSvelteFlow,
     type Connection,
     type Edge,
+    type Node,
     type NodeTypes,
   } from '@xyflow/svelte';
-  import { connectionProblem, DRAG_MIME, isNodeKind, type FlowNode } from '../design/convert';
+  import { connectionProblem, DRAG_MIME, isNodeKind } from '../design/convert';
   import { editor } from '../design/editor.svelte';
   import ServerNode from './nodes/ServerNode.svelte';
   import UsersNode from './nodes/UsersNode.svelte';
@@ -52,8 +53,10 @@
     return { ...connection, id: crypto.randomUUID() };
   }
 
-  function minimapColor(node: FlowNode) {
-    return node.data.kind === 'users' ? '#58c4dd' : '#83c167';
+  // MiniMap isn't generic over our node type: it passes a plain Node, whose `data` is
+  // untyped. Use `type` instead, which always equals `data.kind` (see FlowNode).
+  function minimapColor(node: Node) {
+    return node.type === 'users' ? '#58c4dd' : '#83c167';
   }
 </script>
 
