@@ -1,0 +1,82 @@
+{
+  "id": "5cb32707-c233-48ca-80df-eacf29a05c82",
+  "name": "Grrt",
+  "version": 33,
+  "topology": {
+    "nodes": [
+      {
+        "id": "c026827d-4b5c-476a-b6ea-62df909aee17",
+        "kind": "users",
+        "config": {
+          "label": "Users",
+          "requests_per_second": 320.0
+        }
+      },
+      {
+        "id": "38a4905e-2a03-4cae-a4cc-105055390727",
+        "kind": "server",
+        "config": {
+          "label": "Server",
+          "workers": 1,
+          "service_time_ms": 50.0,
+          "queue_limit": 100
+        }
+      },
+      {
+        "id": "780ed7fe-d446-48c1-b7c6-8a20dc77780f",
+        "kind": "server",
+        "config": {
+          "label": "Server",
+          "workers": 4,
+          "service_time_ms": 50.0,
+          "queue_limit": 100
+        }
+      },
+      {
+        "id": "4be54848-c39f-46ce-b33b-d8a91196ed63",
+        "kind": "server",
+        "config": {
+          "label": "Server",
+          "workers": 4,
+          "service_time_ms": 12.5,
+          "queue_limit": 100
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "dda7daae-8406-4390-bba8-7c325e1f7c43",
+        "source": "c026827d-4b5c-476a-b6ea-62df909aee17",
+        "target": "38a4905e-2a03-4cae-a4cc-105055390727"
+      },
+      {
+        "id": "5a1844d0-dda3-42fc-be04-3c5c4ab37347",
+        "source": "c026827d-4b5c-476a-b6ea-62df909aee17",
+        "target": "780ed7fe-d446-48c1-b7c6-8a20dc77780f"
+      },
+      {
+        "id": "6b602aaf-2207-4353-b98c-da2317b283d2",
+        "source": "c026827d-4b5c-476a-b6ea-62df909aee17",
+        "target": "4be54848-c39f-46ce-b33b-d8a91196ed63"
+      }
+    ]
+  },
+  "layout": {
+    "c026827d-4b5c-476a-b6ea-62df909aee17": {
+      "x": 151.0,
+      "y": 32.0
+    },
+    "38a4905e-2a03-4cae-a4cc-105055390727": {
+      "x": 612.0,
+      "y": -48.0
+    },
+    "780ed7fe-d446-48c1-b7c6-8a20dc77780f": {
+      "x": 620.0,
+      "y": 220.0
+    },
+    "4be54848-c39f-46ce-b33b-d8a91196ed63": {
+      "x": 590.0,
+      "y": 440.0
+    }
+  }
+}

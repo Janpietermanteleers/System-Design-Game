@@ -8,5 +8,11 @@
     "editor.formatOnSave": true
   },
   "files.insertFinalNewline": true,
-  "files.trimTrailingWhitespace": true
-}
+  "files.trimTrailingWhitespace": true,
+  "gitlens.currentLine.enabled": false,
+  "gitlens.codeLens.enabled": false,
+  "gitlens.statusBar.enabled": false,
+  "gitlens.hovers.enabled": false,
+  "git.blame.editorDecoration.enabled": false,
+  "git.blame.statusBarItem.enabled": false
+  }
